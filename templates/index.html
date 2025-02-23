@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>IPTV-Kundenverwaltung</title>
+    <link rel="icon" type="image/x-icon" href="/favicon.ico">
+    <style>
+        :root {
+            --primary: #2c3e50;
+            --success: #4CAF50;
+            --danger: #ff4444;
+            --warning: #ffc107;
+        }
+
+        body {
+            font-family: 'Segoe UI', Arial;
+            padding: 20px;
+            background: #f8f9fa;
+            margin: 0;
+        }
+
+        .bulk-actions {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            color: white;
+            transition: opacity 0.3s;
+        }
+
+        button:hover {
+            opacity: 0.8;
+        }
+
+        #search {
+            width: 300px;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 20px;
+            margin-bottom: 20px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background: white;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+
+        th, td {
+            padding: 12px 15px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+
+        th {
+            background: var(--primary);
+            color: white;
+            position: sticky;
+            top: 0;
+        }
+
+        tr:hover {
+            background: #f5f5f5;
+        }
+
+        .expired {
+            background: #ffebee !important;
+        }
+
+        .warning {
+            background: #fff3e0 !important;
+        }
+
+        .delete-btn {
+            color: var(--danger);
+            cursor: pointer;
+            background: none;
+            border: none;
+            padding: 5px;
+        }
+
+        .notification {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: var(--success);
+            color: white;
+            padding: 12px 24px;
+            border-radius: 25px;
+            display: none;
+            animation: slideIn 0.3s ease-out;
+        }
+
+        @keyframes slideIn {
+            from { transform: translateX(100%); }
+            to { transform: translateX(0); }
+        }
+    </style>
+</head>
+<body>
+    <h1>Kundenverwaltung</h1>
+    
+    <div class="bulk-actions">
+        <button style="background: var(--success);" onclick="addNewKunde()">+ Neuer Eintrag</button>
+        <button style="background: var(--danger);" onclick="deleteSelected()">Ausgewählte löschen</button>
+        <button style="background: var(--primary);" onclick="backupDatabase()">Backup erstellen</button>
+        <button style="background: var(--warning);" onclick="restoreDatabase()">Backup laden</button>
+    </div>
+    
+    <input type="text" id="search" placeholder="Suche..." oninput="filterTable()">
+
+    <table id="kundenTable">
+        <thead>
+            <tr>
+                <th class="select-checkbox"></th>
+                <th onclick="sortTable('vorname')">Vorname<span class="sort-indicator"></span></th>
+                <th onclick="sortTable('nachname')">Nachname<span class="sort-indicator"></span></th>
+                <th>Link</th>
+                <th onclick="sortTable('beginndatum')">Beginndatum<span class="sort-indicator"></span></th>
+                <th>Monate +/-</th>
+                <th>Genutzte Tage</th>
+                <th onclick="sortTable('ablaufdatum')">Verbleibende Tage<span class="sort-indicator"></span></th>
+                <th>Ablaufdatum</th>
+                <th>MAC</th>
+                <th>Passwort</th>
+                <th>Notizen</th>
+                <th>Gerät</th>
+                <th>Benutzername</th>
+                <th>Passwort2</th>
+                <th>URL</th>
+                <th>WebPortal</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody id="kundenBody">
+            {{range .Kunden}}
+            <tr data-id="{{.ID}}" 
+                {{if lt .VerbleibendeTage 0}}class="expired"{{else if lt .VerbleibendeTage 7}}class="warning"{{end}}>
+                <td><input type="checkbox" class="select-checkbox" onchange="toggleSelection({{.ID}}, this)"></td>
+                <td contenteditable="true" data-field="vorname">{{.Vorname}}</td>
+                <td contenteditable="true" data-field="nachname">{{.Nachname}}</td>
+                <td contenteditable="true" data-field="link" oninput="handleLinkInput(this)">{{.Link}}</td>
+                <td contenteditable="true" data-field="beginndatum">{{.Beginndatum.Format "02.01.2006"}}</td>
+                <td contenteditable="true" data-field="monate_plusminus">{{.MonatePlusMinus}}</td>
+                <td class="auto-generated">{{.GenutzteTage}}</td>
+                <td class="auto-generated">{{.VerbleibendeTage}}</td>
+                <td class="auto-generated">{{.Ablaufdatum.Format "02.01.2006"}}</td>
+                <td contenteditable="true" data-field="mac">{{.MAC}}</td>
+                <td contenteditable="true" data-field="passwort">{{.Passwort}}</td>
+                <td contenteditable="true" data-field="notizen">{{.Notizen}}</td>
+                <td contenteditable="true" data-field="geraet">{{.Geraet}}</td>
+				<td class="auto-generated" data-field="benutzername">{{.Benutzername}}</td>
+				<td class="auto-generated" data-field="passwort2">{{.Passwort2}}</td>
+				<td class="auto-generated" data-field="url">{{.URL}}</td>
+                <td contenteditable="true" data-field="web_portal">{{.WebPortal}}</td>
+                <td>
+                    <button class="delete-btn" onclick="deleteKunde({{.ID}})">🗑️</button>
+                </td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+
+    <div id="notification" class="notification"></div>
+
+    <script>
+        let selectedIds = new Set();
+    
+        function getCurrentDateFormatted() {
+            const now = new Date();
+            return `${String(now.getDate()).padStart(2, '0')}.${String(now.getMonth() + 1).padStart(2, '0')}.${now.getFullYear()}`;
+        }
+    // Fügen Sie diese Funktionen zum Script-Bereich hinzu
+
+        async function backupDatabase() {
+            const backupName = prompt("Bitte geben Sie einen Namen für das Backup ein:");
+            if (!backupName) return;
+
+            try {
+                const response = await fetch('/backup', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: backupName })
+                });
+
+                if (response.ok) {
+                    showNotification(`Backup "${backupName}" wurde erstellt`, 'success');
+                } else {
+                    const error = await response.json();
+                    showNotification(`Backup-Fehler: ${error.error}`, 'danger');
+                }
+            } catch (error) {
+                console.error('Backup-Fehler:', error);
+                showNotification('Fehler beim Erstellen des Backups', 'danger');
+            }
+        }
+
+        async function restoreDatabase() {
+            try {
+                // Zuerst verfügbare Backups abrufen
+                const response = await fetch('/backups');
+                const backups = await response.json();
+
+                if (!backups || backups.length === 0) {
+                    showNotification('Keine Backups verfügbar', 'danger');
+                    return;
+                }
+
+                // Backup auswählen
+                const backupName = prompt(
+                    "Wählen Sie ein Backup zum Wiederherstellen:\n\n" + 
+                    backups.join('\n')
+                );
+
+                if (!backupName) return;
+
+                // Backup wiederherstellen
+                const restoreResponse = await fetch('/restore', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: backupName })
+                });
+
+                if (restoreResponse.ok) {
+                    showNotification(`Backup "${backupName}" wurde wiederhergestellt`, 'success');
+                    window.location.reload(); // Seite neu laden um Änderungen anzuzeigen
+                } else {
+                    const error = await restoreResponse.json();
+                    showNotification(`Wiederherstellungsfehler: ${error.error}`, 'danger');
+                }
+            } catch (error) {
+                console.error('Wiederherstellungsfehler:', error);
+                showNotification('Fehler beim Wiederherstellen des Backups', 'danger');
+            }
+        }
+
+        // Funktionen für UI-Interaktionen
+        async function addNewKunde() {
+            try {
+                const response = await fetch('/kunden', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        vorname: "Neuer Kunde",
+                        nachname: "",
+                        link: "",
+                        beginndatum: getCurrentDateFormatted(),
+                        monate_plusminus: 0,
+                        mac: "",
+                        passwort: "",
+                        notizen: "",
+                        geraet: "",
+                        benutzername: "",
+                        passwort2: "",
+                        url: "",
+                        web_portal: ""
+                    })
+                });
+    
+                if (response.ok) {
+                    window.location.reload();
+                } else {
+                    const error = await response.json();
+                    console.error("Serverfehler:", error);
+                    showNotification(`Fehler: ${error.error}`, 'danger');
+                }
+            } catch (error) {
+                console.error("Netzwerkfehler:", error);
+                showNotification('Verbindung zum Server fehlgeschlagen', 'danger');
+            }
+        }
+    
+        async function clearAutoFields(row) {
+            const fields = ['benutzername', 'passwort2', 'url'];
+            const updates = {};
+    
+            fields.forEach(field => {
+                const el = row.querySelector(`[data-field="${field}"]`);
+                if (el) el.textContent = '';
+                updates[field] = '';
+            });
+    
+            await fetch(`/kunden/${row.dataset.id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(updates)
+            });
+        }
+    
+        async function deleteKunde(id) {
+            if (confirm('Eintrag wirklich löschen?')) {
+                await fetch(`/kunden/${id}`, { method: 'DELETE' });
+                window.location.reload();
+            }
+        }
+    
+                function toggleSelection(id, checkbox) {
+            if (checkbox.checked) {
+                selectedIds.add(id);
+            } else {
+                selectedIds.delete(id);
+            }
+            
+            // Aktiviere/Deaktiviere den "Ausgewählte löschen" Button
+            const deleteButton = document.querySelector('button[onclick="deleteSelected()"]');
+            if (deleteButton) {
+                deleteButton.disabled = selectedIds.size === 0;
+                deleteButton.style.opacity = selectedIds.size > 0 ? '1' : '0.5';
+            }
+        }
+
+        async function deleteSelected() {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) {
+        showNotification('Keine Einträge ausgewählt', 'danger');
+        return;
+    }
+
+    if (confirm(`${ids.length} Einträge wirklich löschen?`)) {
+        try {
+            // Nacheinander alle ausgewählten Einträge löschen
+            for (const id of ids) {
+                await fetch(`/kunden/${id}`, { 
+                    method: 'DELETE',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+            }
+            // Nach erfolgreichem Löschen Seite neu laden
+            window.location.reload();
+        } catch (error) {
+            console.error('Fehler beim Löschen:', error);
+            showNotification('Fehler beim Löschen der Einträge', 'danger');
+        }
+    }
+}
+    
+        function filterTable() {
+            const term = document.getElementById('search').value.toLowerCase();
+            document.querySelectorAll('#kundenBody tr').forEach(row => {
+                const text = row.textContent.toLowerCase();
+                row.style.display = text.includes(term) ? '' : 'none';
+            });
+        }
+    
+        function showNotification(message, type = 'success') {
+            const notification = document.getElementById('notification');
+            notification.textContent = message;
+            notification.style.backgroundColor = type === 'success' ? '#4CAF50' : '#ff4444';
+            notification.style.display = 'block';
+            setTimeout(() => notification.style.display = 'none', 3000);
+        }
+    
+        // Datumsparsing und -formatierung
+        function parseDate(dateString) {
+            const parts = dateString.split('.');
+            return new Date(parts[2], parts[1] - 1, parts[0]);
+        }
+    
+        function formatDate(date) {
+            const day = String(date.getDate()).padStart(2, '0');
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const year = date.getFullYear();
+            return `${day}.${month}.${year}`;
+        }
+    
+        // Berechnung der verbleibenden Tage und des Ablaufdatums
+        function calculateRemainingDays(beginndatum, monatePlusMinus) {
+            const beginnDate = parseDate(beginndatum);
+            const ablaufDate = new Date(beginnDate);
+            ablaufDate.setMonth(ablaufDate.getMonth() + parseInt(monatePlusMinus));
+    
+            const today = new Date();
+            const diffTime = ablaufDate - today;
+            const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    
+            return {
+                verbleibendeTage: diffDays,
+                ablaufdatum: formatDate(ablaufDate)
+            };
+        }
+    
+        // Aktualisierung der Berechnungen
+        function updateCalculations(row) {
+            const beginndatum = row.querySelector('[data-field="beginndatum"]').textContent.trim();
+            const monatePlusMinus = row.querySelector('[data-field="monate_plusminus"]').textContent.trim();
+    
+            if (beginndatum && monatePlusMinus) {
+                const { verbleibendeTage, ablaufdatum } = calculateRemainingDays(beginndatum, monatePlusMinus);
+                row.querySelector('[data-field="verbleibendeTage"]').textContent = verbleibendeTage;
+                row.querySelector('[data-field="ablaufdatum"]').textContent = ablaufdatum;
+            }
+        }
+    
+        async function saveField(cell) {
+            const row = cell.closest('tr');
+            const field = cell.dataset.field;
+            const value = cell.textContent.trim();
+    
+            try {
+                const response = await fetch(`/kunden/${row.dataset.id}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ [field]: value })
+                });
+    
+                if (!response.ok) {
+                    const error = await response.json();
+                    showNotification(`Speicherfehler: ${error.error}`, 'danger');
+                }
+            } catch (error) {
+                console.error('Speicherfehler:', error);
+                showNotification('Netzwerkfehler', 'danger');
+            }
+    
+            // Automatische Neuberechnung bei relevanten Feldern
+            if (['beginndatum', 'monate_plusminus'].includes(field)) {
+                updateCalculations(row);
+            }
+        }
+    
+                async function handleLinkInput(cell) {
+            const row = cell.closest('tr');
+            if (!row) return;
+
+            clearTimeout(window.inputTimer);
+            window.inputTimer = setTimeout(async () => {
+                await parseAndFillFields(row);
+            }, 1000);
+        }
+
+                async function parseAndFillFields(row) {
+            if (!row) return;
+            
+            const linkField = row.querySelector('[data-field="link"]');
+            if (!linkField) return;
+
+            const linkValue = linkField.textContent.trim();
+            
+            if (linkValue) {
+                const fields = {
+                    benutzername: row.querySelector('[data-field="benutzername"]'),
+                    passwort2: row.querySelector('[data-field="passwort2"]'),
+                    url: row.querySelector('[data-field="url"]')
+                };
+
+                // Prüfen ob alle Felder existieren
+                if (Object.values(fields).every(field => field)) {
+                    try {
+                        // URL parsen
+                        const url = new URL(linkValue);
+                        
+                        // Parameter aus der URL extrahieren
+                        const params = new URLSearchParams(url.search);
+                        const username = params.get('username');
+                        const password = params.get('password');
+                        
+                        // Basis-URL extrahieren (bis zum Port mit trailing slash)
+                        const baseUrl = `${url.protocol}//${url.host}/`;
+
+                        const parsedValues = {
+                            benutzername: username || '',
+                            passwort2: password || '',
+                            url: baseUrl
+                        };
+
+                        // Felder aktualisieren und speichern
+                        for (const [key, element] of Object.entries(fields)) {
+                            element.textContent = parsedValues[key];
+                            await saveField(element);
+                        }
+                    } catch (error) {
+                        console.error('Fehler beim Parsen der URL:', error);
+                    }
+                } else {
+                    console.error('Ein oder mehrere Felder fehlen in der Zeile:', row);
+                }
+            }
+        }
+    
+        document.addEventListener('DOMContentLoaded', () => {
+            // Event-Listener für das Link-Feld
+            document.querySelectorAll('[data-field="link"]').forEach(cell => {
+                cell.addEventListener('input', function() {
+                    const row = this.closest('tr');
+                    if (!row) return;
+    
+                    // Sofortige Speicherung mit Debouncing
+                    clearTimeout(window.inputTimer);
+                    window.inputTimer = setTimeout(async () => {
+                        await parseAndFillFields(row); // Aufruf der async-Funktion
+                        if (['beginndatum', 'monate_plusminus'].includes(this.dataset.field)) {
+                            updateCalculations(row);
+                        }
+                    }, 1000);
+                });
+            });
+    
+            // Event-Listener für alle Felder
+            document.querySelectorAll('[data-field]').forEach(cell => {
+                cell.addEventListener('blur', async function() {
+                    await saveField(this);
+                });
+    
+                cell.addEventListener('keydown', async function(event) {
+                    if (event.key === "Enter") {
+                        event.preventDefault(); // Verhindert Zeilenumbruch
+                        this.blur(); // Speichert die Änderung durch das blur-Event
+                    }
+                });
+            });
+        });
+    </script>
+</body>
+</html>
